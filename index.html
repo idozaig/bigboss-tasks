@@ -120,6 +120,13 @@ textarea.f{min-height:44px;resize:vertical}
 .link{font-size:12px;color:var(--muted);background:none;border:0;text-decoration:underline}
 .editor{flex:1;display:grid;gap:8px}
 .small{color:var(--muted);font-size:13px;margin:6px 0}
+.weekbar{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.weekbar .go{flex:1;background:var(--accent);color:var(--accent-ink);border:0;border-radius:12px;padding:10px 14px;font-weight:700;font-size:16px}
+.weekbar .go:disabled{opacity:.5}
+.wk-item{display:flex;gap:6px;align-items:center;margin-top:6px}
+.wk-item input[type=text]{flex:1;min-width:0}
+.wk-item select{max-width:42%}
+input[type=number]{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;width:76px}
 
 .calhead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 10px}
 .calhead span{color:var(--muted);font-size:13px}
@@ -156,6 +163,19 @@ textarea.f{min-height:44px;resize:vertical}
 
     <section class="view" id="v-board" aria-label="משימות">
       <div class="banner" id="note"></div>
+      <div class="weekbar"><button class="go" type="button" id="wkGo">הוסף משימות שבועיות</button><button class="btn2" type="button" id="wkOpen" aria-label="הגדרת המשימות השבועיות">הגדרות</button></div>
+      <details class="box" id="wkBox">
+        <summary>משימות שבועיות</summary>
+        <p class="small">הרשימה הזאת נוספת ללוח בלחיצה אחת, עם מספר השבוע בסוף. למשל: "חדוא הרצאה - שבוע 7".</p>
+        <div class="row wrap"><label class="small" for="wkStart">הסמסטר התחיל ב:</label><input type="date" id="wkStart"></div>
+        <div class="row wrap" style="margin-top:6px"><label class="small" for="wkNum">שבוע מספר:</label><input type="number" id="wkNum" min="1" max="30" inputmode="numeric"><span class="small" id="wkHint"></span></div>
+        <div id="wkList"></div>
+        <form class="wk-item" id="wkAdd">
+          <input type="text" id="wkTitle" placeholder="משימה חדשה לרשימה, למשל: חדוא הרצאה" aria-label="משימה שבועית חדשה">
+          <select id="wkCat" aria-label="קטגוריה"></select>
+          <button class="btn2" type="submit">הוסף</button>
+        </form>
+      </details>
       <div class="chips" id="chips"></div>
       <details class="box">
         <summary>הוספה ידנית</summary>
@@ -526,6 +546,55 @@ $("addForm").addEventListener("submit",e=>{
   $("fTitle").value="";$("fNotes").value="";$("fDate").value="";$("fTime").value="";$("fPr").value="normal";
 });
 
+/* ---------- weekly tasks ---------- */
+let weekly=load("bb-weekly")||{start:"",items:[]};
+if(!Array.isArray(weekly.items))weekly.items=[];
+let weekNum=null;   /* the number the user typed; null = follow the semester start date */
+function autoWeek(){
+  if(!isDate(weekly.start))return null;
+  const s=parse(weekly.start);s.setDate(s.getDate()-s.getDay());      /* Sunday of the first week */
+  const t=new Date();t.setHours(0,0,0,0);
+  const n=Math.floor(Math.round((t-s)/864e5)/7)+1;
+  return n>=1?n:null;
+}
+function currentWeek(){return weekNum||autoWeek()}
+function renderWeekly(){
+  $("wkStart").value=weekly.start||"";
+  const n=currentWeek();
+  if(document.activeElement!==$("wkNum"))$("wkNum").value=n||"";
+  $("wkHint").textContent=weekNum&&autoWeek()&&weekNum!==autoWeek()?"לפי התאריך זה שבוע "+autoWeek():!isDate(weekly.start)?"או להגדיר תאריך התחלה":"";
+  $("wkCat").innerHTML=cats.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+  $("wkList").innerHTML=weekly.items.length?weekly.items.map((it,i)=>`<div class="wk-item"><input type="text" value="${esc(it.title)}" data-wkt="${i}" aria-label="שם המשימה"><select data-wkc="${i}" aria-label="קטגוריה">${cats.map(c=>`<option value="${esc(c.id)}" ${c.id===it.cat?"selected":""}>${esc(c.name)}</option>`).join("")}</select><button class="ico" type="button" data-wkd="${i}" aria-label="הסר מהרשימה">×</button></div>`).join(""):`<p class="small">הרשימה ריקה. מוסיפים משימות בשורה למטה.</p>`;
+  const go=$("wkGo");
+  go.disabled=!weekly.items.length||!n;
+  go.textContent=!weekly.items.length?"הוסף משימות שבועיות":!n?"צריך לבחור מספר שבוע":"הוסף "+weekly.items.length+" משימות של שבוע "+n;
+}
+function saveWeekly(){save("bb-weekly",weekly);renderWeekly()}
+$("wkStart").addEventListener("change",e=>{weekly.start=e.target.value||"";weekNum=null;saveWeekly()});
+$("wkNum").addEventListener("input",e=>{const v=parseInt(e.target.value,10);weekNum=v>=1&&v<=60?v:null;renderWeekly()});
+$("wkAdd").addEventListener("submit",e=>{e.preventDefault();const t=$("wkTitle").value.trim();if(!t)return;weekly.items.push({title:t.slice(0,150),cat:$("wkCat").value});$("wkTitle").value="";saveWeekly();$("wkTitle").focus()});
+$("wkList").addEventListener("change",e=>{
+  const t=e.target;
+  if(t.dataset.wkt!==undefined){const v=t.value.trim();if(v)weekly.items[+t.dataset.wkt].title=v.slice(0,150);saveWeekly()}
+  if(t.dataset.wkc!==undefined){weekly.items[+t.dataset.wkc].cat=t.value;saveWeekly()}
+});
+$("wkList").addEventListener("click",e=>{const b=e.target.closest("[data-wkd]");if(!b)return;weekly.items.splice(+b.dataset.wkd,1);saveWeekly()});
+$("wkOpen").addEventListener("click",()=>{$("wkBox").open=!$("wkBox").open;if($("wkBox").open)$("wkBox").scrollIntoView({block:"nearest"})});
+$("wkGo").addEventListener("click",()=>{
+  const n=currentWeek();if(!n||!weekly.items.length)return;
+  const added=[],skipped=[];
+  for(const it of weekly.items){
+    const title=it.title+" - שבוע "+n;
+    if(tasks.some(t=>t.title===title)){skipped.push(title);continue}
+    tasks.push({id:newId(),title,cat:cats.some(c=>c.id===it.cat)?it.cat:cats[0].id,due:"",time:"",priority:"normal",done:false,notes:"",createdAt:Date.now()+added.length});
+    added.push(title);
+  }
+  persist();
+  banner(added.length?"נוספו "+added.length+" משימות של שבוע "+n+"."+(skipped.length?" "+skipped.length+" כבר היו בלוח ולא נוספו שוב.":""):"כל המשימות של שבוע "+n+" כבר בלוח.");
+  setTimeout(()=>banner(""),6000);
+  weekNum=null;renderWeekly();
+});
+
 /* ---------- Gemini settings ---------- */
 function renderBrain(){
   $("brain").innerHTML=ai.key
@@ -578,7 +647,7 @@ function renderCal(){
 $("cal").addEventListener("click",e=>{const b=e.target.closest("[data-evdel]");if(!b)return;events=events.filter(ev=>ev.id!==b.dataset.evdel);persist()});
 
 /* ---------- boot ---------- */
-renderCats();render();renderCal();renderChat();renderBrain();showTab(location.hash.slice(1)||"chat");
+renderCats();render();renderCal();renderChat();renderBrain();renderWeekly();showTab(location.hash.slice(1)||"chat");
 setInterval(()=>{if(!editing&&!document.hidden)render()},60000);
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
